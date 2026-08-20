@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Planka 2.0</string>
+    <string name="app_copyright">© ESI.Company</string>
+    <string name="app_subtitle">Таймер обратного отсчета</string>
+    <string name="interval_label">Интервал, сек</string>
+    <string name="total_time">%1$d сек × 10 = %2$s</string>
+    <string name="button_start">Старт</string>
+    <string name="button_stop">Стоп</string>
+    <string name="button_reset">Сброс</string>
+    <string name="preparation_status">Подготовка к старту</string>
+    <string name="exercise_interval">Интервал %1$d из %2$d</string>
+    <string name="exercise_basic_plank">Базовая планка</string>
+    <string name="exercise_elbow_plank">Планка на локтях</string>
+    <string name="exercise_raised_leg_plank">Планка с поднятой ногой</string>
+    <string name="exercise_side_plank">Боковая планка</string>
+    <string name="exercise_time">Время упражнения: %1$s</string>
+    <string name="exercise_leg_time">Время интервала: %1$s на ногу</string>
+    <string name="exercise_side_time">Время интервала: %1$s на сторону</string>
+    <string name="duration_seconds">%1$d сек</string>
+    <string name="duration_minutes">%1$d мин</string>
+    <string name="duration_minutes_seconds">%1$d мин %2$d сек</string>
+    <string name="weather_title">Погода сегодня</string>
+    <string name="weather_waiting">Прогноз появится после определения местоположения</string>
+    <string name="weather_refresh">Обновить погоду</string>
+    <string name="weather_loading_location">Определяю местоположение…</string>
+    <string name="weather_waiting_location">Жду координаты устройства…</string>
+    <string name="weather_loading_forecast">Загружаю прогноз…</string>
+    <string name="weather_permission_required">Разрешите доступ к геолокации, чтобы показать прогноз</string>
+    <string name="weather_location_disabled">Геолокация выключена на устройстве</string>
+    <string name="weather_location_unavailable">Не удалось определить местоположение</string>
+    <string name="weather_load_error">Не удалось загрузить прогноз погоды</string>
+    <string name="weather_summary">%1$s, сейчас %2$s, днем %3$s…%4$s</string>
+    <string name="weather_summary_no_current">%1$s, днем %2$s…%3$s</string>
+    <string name="weather_details">Город: %1$s, осадки %2$s, %3$s</string>
+    <string name="weather_location_city_country">%1$s, %2$s</string>
+    <string name="weather_value_unknown">н/д</string>
+</resources>
