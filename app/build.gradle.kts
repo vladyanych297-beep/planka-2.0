@@ -4,6 +4,10 @@ plugins {
     id("com.android.application")
 }
 
+dependencies {
+    implementation("org.shredzone.commons:commons-suncalc:3.11")
+}
+
 val keystoreProperties = Properties().apply {
     val propertiesFile = rootProject.file("keystore.properties")
     if (propertiesFile.exists()) {
@@ -32,8 +36,8 @@ android {
         applicationId = "com.example.planka20"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "2.2"
+        versionCode = 5
+        versionName = "2.3"
     }
 
     signingConfigs {

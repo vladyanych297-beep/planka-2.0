@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private TextView weatherDetailsView;
     private TextView astronomyView;
     private double moonCycle;
+    private long sunriseEpoch, sunsetEpoch;
     private TextView timerView;
     private TimerRing timerRing;
     private TextView totalView;
@@ -224,6 +225,26 @@ public class MainActivity extends Activity {
         root.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(10), dp(16), dp(10));
+        scrollView.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left = insets.getSystemWindowInsetLeft();
+            int top = insets.getSystemWindowInsetTop();
+            int right = insets.getSystemWindowInsetRight();
+            int bottom = insets.getSystemWindowInsetBottom();
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                left = safe.left; top = safe.top; right = safe.right; bottom = safe.bottom;
+            } else if (android.os.Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                top = Math.max(top, cutout.getSafeInsetTop());
+                right = Math.max(right, cutout.getSafeInsetRight());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+            }
+            view.setPadding(left, top, right, bottom);
+            return insets;
+        });
+        scrollView.post(scrollView::requestApplyInsets);
 
         TextView title = new TextView(this);
         title.setText(getString(R.string.app_name));
@@ -302,9 +323,9 @@ public class MainActivity extends Activity {
         astronomyView.setTextSize(11);
         astronomyView.setTextColor(Color.rgb(90, 99, 112));
         astronomyView.setGravity(Gravity.CENTER);
-        astronomyView.setMaxLines(2);
+        astronomyView.setMaxLines(4);
         root.addView(astronomyView, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(new SkyView(this), new LinearLayout.LayoutParams(-1, dp(26)));
+        root.addView(new SkyView(this), new LinearLayout.LayoutParams(-1, dp(34)));
 
         timerView = new TextView(this);
         timerView.setTextColor(Color.rgb(15, 23, 42));
@@ -423,7 +444,7 @@ public class MainActivity extends Activity {
         exerciseImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(120)
+                dp(100)
         );
         imageParams.topMargin = dp(4);
         root.addView(exerciseImageView, imageParams);
@@ -508,9 +529,24 @@ public class MainActivity extends Activity {
         private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
         SkyView(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
-            float y = getHeight() / 2f, r = dp(6), x = getWidth() * .3f;
+            float y = getHeight() - dp(7), r = dp(4), x = getWidth() * .12f;
             double t = SystemClock.elapsedRealtime() / 1000.0;
             brush.setStrokeWidth(dp(1));
+            float start = getWidth() * .12f, end = getWidth() * .66f, base = y;
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(start, base);
+            path.quadTo((start + end) / 2, -dp(15), end, base);
+            brush.setStyle(Paint.Style.STROKE);
+            brush.setColor(Color.rgb(135, 155, 160));
+            canvas.drawPath(path, brush);
+            brush.setStyle(Paint.Style.FILL);
+            long now = System.currentTimeMillis();
+            double progress = sunsetEpoch > sunriseEpoch ? (double)(now - sunriseEpoch) / (sunsetEpoch - sunriseEpoch) : -1;
+            boolean daytime = progress >= 0 && progress <= 1;
+            double f = Math.max(0, Math.min(1, progress));
+            x = start + (end - start) * (float)f;
+            y = (float)((1-f)*(1-f)*base + 2*(1-f)*f*(-dp(15)) + f*f*base);
+            if (daytime) {
             brush.setColor(Color.rgb(242, 171, 43));
             for (int i = 0; i < 12; i++) {
                 double a = i * Math.PI / 6 + t * .12;
@@ -518,7 +554,9 @@ public class MainActivity extends Activity {
                         x + (float)Math.cos(a) * (r + dp(6)), y + (float)Math.sin(a) * (r + dp(6)), brush);
             }
             canvas.drawCircle(x, y, r, brush);
-            x = getWidth() * .7f;
+            }
+            y = getHeight() / 2f;
+            x = getWidth() * .85f;
             brush.setColor(Color.rgb(61, 83, 105));
             canvas.drawCircle(x, y, r + dp(1), brush);
             brush.setColor(Color.rgb(215, 224, 235));
@@ -528,7 +566,7 @@ public class MainActivity extends Activity {
             canvas.restore();
             for (int i = 0; i < 5; i++) {
                 brush.setColor(Color.argb((int)(120 + 90 * Math.sin(t * 1.5 + i)), 100, 125, 151));
-                canvas.drawCircle(getWidth() * (.58f + i * .06f), dp(3) + (i%2)*dp(4), dp(1), brush);
+                canvas.drawCircle(getWidth() * (.75f + i * .04f), dp(3) + (i%2)*dp(4), dp(1), brush);
             }
             if (isShown() && getWindowVisibility() == VISIBLE) postInvalidateDelayed(50);
         }
@@ -719,22 +757,37 @@ public class MainActivity extends Activity {
     }
 
     private void loadAstronomy(Location location) {
-        // Mean synodic cycle gives an approximate phase without network access.
-        double days = (System.currentTimeMillis() - java.time.Instant.parse("2000-01-06T18:14:00Z").toEpochMilli()) / 86400000.0;
-        double cycle = ((days % 29.530588853) + 29.530588853) % 29.530588853 / 29.530588853;
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now();
+        double phase = org.shredzone.commons.suncalc.MoonIllumination.compute().on(now).execute().getPhase();
+        double cycle = (phase + 180) / 360;
         moonCycle = cycle;
         String[] phases = {"новолуние", "растущий серп", "первая четверть", "растущая Луна",
                 "полнолуние", "убывающая Луна", "последняя четверть", "убывающий серп"};
-        String moon = "Луна: " + phases[(int) Math.floor(cycle * 8 + 0.5) % 8] + " (≈)";
+        String[] signs = {"Овен", "Телец", "Близнецы", "Рак", "Лев", "Дева", "Весы", "Скорпион", "Стрелец", "Козерог", "Водолей", "Рыбы"};
+        // In suncalc 3.11 this method returns the unrotated ecliptic vector.
+        double longitude = Math.toDegrees(org.shredzone.commons.suncalc.util.Moon.positionEquatorial(
+                new org.shredzone.commons.suncalc.util.JulianDate(now)).getPhi());
+        int sign = (int)(((longitude % 360 + 360) % 360) / 30);
+        java.time.format.DateTimeFormatter dateFormat = java.time.format.DateTimeFormatter.ofPattern("dd.MM");
+        String newMoon = org.shredzone.commons.suncalc.MoonPhase.compute().on(now).phase(0).execute().getTime().format(dateFormat);
+        String fullMoon = org.shredzone.commons.suncalc.MoonPhase.compute().on(now).phase(180).execute().getTime().format(dateFormat);
+        String moon = "Луна: " + phases[(int) Math.floor(cycle * 8 + 0.5) % 8] + " · " + signs[sign]
+                + "\nНоволуние " + newMoon + " · Полнолуние " + fullMoon;
         astronomyView.setText(moon);
         new Thread(() -> {
             try {
-                JSONObject result = readWeatherJson(String.format(Locale.US,
-                        "https://api.sunrise-sunset.org/json?lat=%.5f&lng=%.5f&date=%s&formatted=0",
-                        location.getLatitude(), location.getLongitude(), java.time.LocalDate.now())).getJSONObject("results");
+                org.shredzone.commons.suncalc.SunTimes times = org.shredzone.commons.suncalc.SunTimes.compute()
+                        .on(now.toLocalDate()).timezone(now.getZone()).at(location.getLatitude(), location.getLongitude()).execute();
                 java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
-                String rise = java.time.OffsetDateTime.parse(result.getString("sunrise")).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(format);
-                String set = java.time.OffsetDateTime.parse(result.getString("sunset")).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(format);
+                if (times.getRise() == null || times.getSet() == null) {
+                    sunriseEpoch = sunsetEpoch = 0;
+                    runOnUiThread(() -> { if (!isDestroyed()) astronomyView.setText("Нет восхода или заката сегодня\n" + moon); });
+                    return;
+                }
+                sunriseEpoch = times.getRise().toInstant().toEpochMilli();
+                sunsetEpoch = times.getSet().toInstant().toEpochMilli();
+                String rise = times.getRise().format(format);
+                String set = times.getSet().format(format);
                 runOnUiThread(() -> { if (!isDestroyed()) astronomyView.setText("Восход " + rise + " · Закат " + set + "\n" + moon); });
                 android.util.Log.i("PlankaWeather", "Astronomy loaded: " + rise + " / " + set);
             } catch (Exception error) {

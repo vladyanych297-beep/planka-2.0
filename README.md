@@ -35,6 +35,8 @@ Android-приложению нужны доступ к интернету и г
 
 ## Авторские права
 
-Источники данных: [7Timer](https://www.7timer.info/), [Open-Meteo](https://open-meteo.com/), [MET Norway](https://api.met.no/), [wttr.in](https://wttr.in/), [Sunrise-Sunset.org](https://sunrise-sunset.org/). Доступность зависит от сети. Фаза Луны рассчитывается приближенно.
+Источники погоды: [7Timer](https://www.7timer.info/), [Open-Meteo](https://open-meteo.com/), [MET Norway](https://api.met.no/), [wttr.in](https://wttr.in/). Доступность зависит от сети.
+
+Астрономические расчеты выполняются локально библиотекой [commons-suncalc 3.11](https://github.com/shred/commons-suncalc) (Copyright Richard Körber, Apache License 2.0). Знак Луны указан в тропическом зодиаке. Солнечная дуга показывает долю времени от восхода до заката, а не точную высоту Солнца. Время соответствует часовому поясу устройства.
 
 Copyright © 2026 ESI.Company. Все права защищены.
