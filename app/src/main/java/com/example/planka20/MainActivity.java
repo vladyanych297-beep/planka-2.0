@@ -63,12 +63,32 @@ public class MainActivity extends Activity {
     private static final String PREF_INTERVAL_SECONDS = "interval_seconds";
 
     private final Handler timerHandler = new Handler(Looper.getMainLooper());
+    private boolean weatherLoading;
+    private final java.util.ArrayList<WeatherForecast> forecasts = new java.util.ArrayList<>();
+    private int forecastIndex;
+
+    private void rotateForecast() {
+        if (forecasts.isEmpty()) return;
+        forecastIndex = (forecastIndex + 1) % forecasts.size();
+        showWeatherForecast(forecasts.get(forecastIndex));
+    }
+    private long lastWeatherSuccess;
+    @Override protected void onResume() {
+        super.onResume();
+        if (!weatherLoading && (lastWeatherSuccess == 0L
+                || SystemClock.elapsedRealtime() - lastWeatherSuccess > 60_000L)) {
+            loadWeatherForecast();
+        }
+    }
 
     private EditText intervalInput;
     private WeatherAnimationView weatherAnimationView;
     private TextView weatherSummaryView;
     private TextView weatherDetailsView;
+    private TextView astronomyView;
+    private double moonCycle;
     private TextView timerView;
+    private TimerRing timerRing;
     private TextView totalView;
     private TextView exerciseIntervalView;
     private ImageView exerciseImageView;
@@ -149,7 +169,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        loadWeatherForecast();
     }
 
     @Override
@@ -204,7 +223,7 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText(getString(R.string.app_name));
-        title.setTextColor(Color.rgb(24, 31, 42));
+        title.setTextColor(Color.rgb(0, 130, 95));
         title.setTextSize(26);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setGravity(Gravity.CENTER);
@@ -223,13 +242,13 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        weatherTitleParams.topMargin = dp(8);
+        weatherTitleParams.topMargin = dp(2);
         root.addView(weatherTitle, weatherTitleParams);
 
         weatherAnimationView = new WeatherAnimationView(this);
         LinearLayout.LayoutParams weatherAnimationParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(46)
+                dp(32)
         );
         weatherAnimationParams.topMargin = dp(2);
         root.addView(weatherAnimationView, weatherAnimationParams);
@@ -258,18 +277,26 @@ public class MainActivity extends Activity {
         );
         weatherDetailsParams.topMargin = dp(1);
         root.addView(weatherDetailsView, weatherDetailsParams);
+        astronomyView = new TextView(this);
+        astronomyView.setTextSize(11);
+        astronomyView.setTextColor(Color.rgb(90, 99, 112));
+        astronomyView.setGravity(Gravity.CENTER);
+        astronomyView.setMaxLines(2);
+        root.addView(astronomyView, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(new SkyView(this), new LinearLayout.LayoutParams(-1, dp(26)));
 
         timerView = new TextView(this);
         timerView.setTextColor(Color.rgb(15, 23, 42));
-        timerView.setTextSize(48);
+        timerView.setTextSize(38);
         timerView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timerView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams timerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        timerParams.topMargin = dp(10);
-        root.addView(timerView, timerParams);
+        android.widget.FrameLayout timerFrame = new android.widget.FrameLayout(this);
+        timerRing = new TimerRing(this);
+        timerFrame.addView(timerRing, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        timerFrame.addView(timerView, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams timerParams = new LinearLayout.LayoutParams(dp(144), dp(144));
+        timerParams.topMargin = dp(4);
+        root.addView(timerFrame, timerParams);
 
         totalView = new TextView(this);
         totalView.setTextColor(Color.rgb(90, 99, 112));
@@ -299,6 +326,7 @@ public class MainActivity extends Activity {
         intervalInput.setSingleLine(true);
         intervalInput.setGravity(Gravity.CENTER);
         intervalInput.setTextSize(20);
+        intervalInput.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(0, 150, 110)));
         intervalInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         intervalInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
         intervalInput.addTextChangedListener(new TextWatcher() {
@@ -364,7 +392,7 @@ public class MainActivity extends Activity {
         exerciseImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(118)
+                dp(96)
         );
         imageParams.topMargin = dp(4);
         root.addView(exerciseImageView, imageParams);
@@ -413,7 +441,69 @@ public class MainActivity extends Activity {
         button.setText(textResId);
         button.setAllCaps(false);
         button.setTextSize(14);
+        int color = textResId == R.string.button_start ? Color.rgb(0, 145, 103)
+                : textResId == R.string.button_stop ? Color.rgb(236, 100, 82) : Color.rgb(218, 226, 231);
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(8));
+        button.setBackground(background);
+        button.setTextColor(textResId == R.string.button_reset ? Color.rgb(30, 45, 50) : Color.WHITE);
         return button;
+    }
+
+    private class SkyView extends View {
+        private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
+        SkyView(Context context) { super(context); }
+        @Override protected void onDraw(Canvas canvas) {
+            float y = getHeight() / 2f, r = dp(6), x = getWidth() * .3f;
+            double t = SystemClock.elapsedRealtime() / 1000.0;
+            brush.setStrokeWidth(dp(1));
+            brush.setColor(Color.rgb(242, 171, 43));
+            for (int i = 0; i < 12; i++) {
+                double a = i * Math.PI / 6 + t * .12;
+                canvas.drawLine(x + (float)Math.cos(a) * (r + dp(3)), y + (float)Math.sin(a) * (r + dp(3)),
+                        x + (float)Math.cos(a) * (r + dp(6)), y + (float)Math.sin(a) * (r + dp(6)), brush);
+            }
+            canvas.drawCircle(x, y, r, brush);
+            x = getWidth() * .7f;
+            brush.setColor(Color.rgb(61, 83, 105));
+            canvas.drawCircle(x, y, r + dp(1), brush);
+            brush.setColor(Color.rgb(215, 224, 235));
+            canvas.save();
+            canvas.clipRect(x-r, y-r, x-r + (float)(r * (1 - Math.cos(moonCycle * Math.PI * 2))), y+r);
+            canvas.drawCircle(x, y, r, brush);
+            canvas.restore();
+            for (int i = 0; i < 5; i++) {
+                brush.setColor(Color.argb((int)(120 + 90 * Math.sin(t * 1.5 + i)), 100, 125, 151));
+                canvas.drawCircle(getWidth() * (.58f + i * .06f), dp(3) + (i%2)*dp(4), dp(1), brush);
+            }
+            if (isShown() && getWindowVisibility() == VISIBLE) postInvalidateDelayed(50);
+        }
+    }
+
+    private class TimerRing extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        TimerRing(Context context) { super(context); }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float inset = dp(8);
+            RectF bounds = new RectF(inset, inset, getWidth() - inset, getHeight() - inset);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(6));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            int completed = intervalInput == null ? 0 : getCompletedIntervals(remainingMillis);
+            for (int i = 0; i < INTERVAL_COUNT; i++) {
+                paint.setColor(i < completed ? Color.rgb(0, 160, 112) : Color.rgb(216, 229, 225));
+                canvas.drawArc(bounds, -90 + i * 36 + 3, 28, false, paint);
+            }
+            if (intervalInput != null && !isPreparing) {
+                paint.setStrokeWidth(dp(3));
+                paint.setColor(Color.rgb(239, 109, 87));
+                bounds.inset(dp(9), dp(9));
+                float fraction = getTotalMillisFromInput() == 0 ? 0 : (float) remainingMillis / getTotalMillisFromInput();
+                canvas.drawArc(bounds, -90, 360 * fraction, false, paint);
+            }
+        }
     }
 
     private LinearLayout.LayoutParams createButtonParams(int leftMargin) {
@@ -530,17 +620,166 @@ public class MainActivity extends Activity {
     }
 
     private void fetchWeather(Location location) {
+        if (weatherLoading) return;
+        weatherLoading = true;
+        loadAstronomy(location);
         showWeatherMessage(R.string.weather_loading_forecast, "");
 
+        String[] sources = {"MET Norway", "7Timer", "Open-Meteo", "wttr.in"};
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger(sources.length);
+        for (int index = 0; index < sources.length; index++) {
+            final int provider = index;
+            pool.execute(() -> {
+                try {
+                    WeatherForecast forecast;
+                    if (provider == 0) forecast = downloadMet(location);
+                    else if (provider == 1) forecast = downloadSevenTimer(location);
+                    else if (provider == 2) forecast = downloadWeatherForecast(location);
+                    else forecast = downloadWttr(location);
+                    forecast.source = sources[provider];
+                    forecast.locationName = formatCoordinates(location);
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        forecasts.removeIf(item -> item.source.equals(forecast.source));
+                        forecasts.add(forecast);
+                        lastWeatherSuccess = SystemClock.elapsedRealtime();
+                        showWeatherForecast(forecasts.get(Math.min(forecastIndex, forecasts.size() - 1)));
+                    });
+                    android.util.Log.i("PlankaWeather", "SUCCESS " + sources[provider]);
+                    String city = resolveLocationName(location);
+                    runOnUiThread(() -> {
+                        forecast.locationName = city;
+                        if (!isDestroyed() && !forecasts.isEmpty()) showWeatherForecast(forecasts.get(Math.min(forecastIndex, forecasts.size() - 1)));
+                    });
+                } catch (Exception error) {
+                    android.util.Log.w("PlankaWeather", "FAILED " + sources[provider] + ": " + error);
+                } finally {
+                    if (pending.decrementAndGet() == 0) runOnUiThread(() -> {
+                        weatherLoading = false;
+                        if (!isDestroyed() && forecasts.isEmpty()) showWeatherMessage(R.string.weather_load_error, "");
+                    });
+                }
+            });
+        }
+        pool.shutdown();
+    }
+
+    private void loadAstronomy(Location location) {
+        // Mean synodic cycle gives an approximate phase without network access.
+        double days = (System.currentTimeMillis() - java.time.Instant.parse("2000-01-06T18:14:00Z").toEpochMilli()) / 86400000.0;
+        double cycle = ((days % 29.530588853) + 29.530588853) % 29.530588853 / 29.530588853;
+        moonCycle = cycle;
+        String[] phases = {"новолуние", "растущий серп", "первая четверть", "растущая Луна",
+                "полнолуние", "убывающая Луна", "последняя четверть", "убывающий серп"};
+        String moon = "Луна: " + phases[(int) Math.floor(cycle * 8 + 0.5) % 8] + " (≈)";
+        astronomyView.setText(moon);
         new Thread(() -> {
             try {
-                WeatherForecast forecast = downloadWeatherForecast(location);
-                forecast.locationName = resolveLocationName(location);
-                runOnUiThread(() -> showWeatherForecast(forecast));
-            } catch (Exception ignored) {
-                runOnUiThread(() -> showWeatherMessage(R.string.weather_load_error, ""));
+                JSONObject result = readWeatherJson(String.format(Locale.US,
+                        "https://api.sunrise-sunset.org/json?lat=%.5f&lng=%.5f&date=%s&formatted=0",
+                        location.getLatitude(), location.getLongitude(), java.time.LocalDate.now())).getJSONObject("results");
+                java.time.format.DateTimeFormatter format = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+                String rise = java.time.OffsetDateTime.parse(result.getString("sunrise")).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(format);
+                String set = java.time.OffsetDateTime.parse(result.getString("sunset")).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(format);
+                runOnUiThread(() -> { if (!isDestroyed()) astronomyView.setText("Восход " + rise + " · Закат " + set + "\n" + moon); });
+                android.util.Log.i("PlankaWeather", "Astronomy loaded: " + rise + " / " + set);
+            } catch (Exception error) {
+                android.util.Log.w("PlankaWeather", "Astronomy unavailable: " + error);
+                runOnUiThread(() -> { if (!isDestroyed()) astronomyView.setText("Восход и закат недоступны · " + moon); });
             }
         }).start();
+    }
+
+    private JSONObject readWeatherJson(String endpoint) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(12000);
+        connection.setRequestProperty("User-Agent", "Planka/2.0 https://github.com/vladyanych297-beep/planka-2.0");
+        try {
+            int code = connection.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            return new JSONObject(body.toString());
+        } finally { connection.disconnect(); }
+    }
+
+    private WeatherForecast downloadMet(Location location) throws Exception {
+        JSONObject root = readWeatherJson(String.format(Locale.US,
+                "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f", location.getLatitude(), location.getLongitude()));
+        JSONArray series = root.getJSONObject("properties").getJSONArray("timeseries");
+        JSONObject first = series.getJSONObject(0).getJSONObject("data");
+        double temperature = first.getJSONObject("instant").getJSONObject("details").getDouble("air_temperature");
+        double min = temperature, max = temperature, rain = 0;
+        String today = java.time.LocalDate.now().toString();
+        for (int i = 0; i < series.length(); i++) {
+            JSONObject item = series.getJSONObject(i);
+            if (!java.time.OffsetDateTime.parse(item.getString("time")).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate().toString().equals(today)) continue;
+            JSONObject data = item.getJSONObject("data");
+            double t = data.getJSONObject("instant").getJSONObject("details").getDouble("air_temperature");
+            min = Math.min(min, t); max = Math.max(max, t);
+            JSONObject hour = data.optJSONObject("next_1_hours");
+            if (hour != null) rain += hour.getJSONObject("details").optDouble("precipitation_amount", 0);
+        }
+        JSONObject next = first.optJSONObject("next_1_hours");
+        if (next == null) next = first.optJSONObject("next_6_hours");
+        String symbol = next == null ? "" : next.getJSONObject("summary").getString("symbol_code");
+        int code = symbol.contains("thunder") ? 95 : symbol.contains("snow") ? 71 : symbol.contains("rain") ? 61
+                : symbol.contains("fog") ? 45 : symbol.contains("partly") ? 2 : symbol.contains("cloud") ? 3 : 0;
+        return new WeatherForecast(code, getWeatherDescription(code), temperature, min, max, -1, rain);
+    }
+
+    private WeatherForecast downloadSevenTimer(Location location) throws Exception {
+        JSONObject root = readWeatherJson(String.format(Locale.US,
+                "https://www.7timer.info/bin/api.pl?lon=%.4f&lat=%.4f&product=civillight&output=json", location.getLongitude(), location.getLatitude()));
+        JSONArray days = root.getJSONArray("dataseries");
+        int date = Integer.parseInt(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE));
+        for (int i = 0; i < days.length(); i++) {
+            JSONObject day = days.getJSONObject(i);
+            if (day.getInt("date") != date) continue;
+            String symbol = day.getString("weather");
+            int code = symbol.contains("rain") ? 61 : symbol.contains("snow") ? 71 : symbol.contains("cloud") ? 3 : 0;
+            JSONObject t = day.getJSONObject("temp2m");
+            return new WeatherForecast(code, getWeatherDescription(code), Double.NaN, t.getDouble("min"), t.getDouble("max"), -1, Double.NaN);
+        }
+        throw new IOException("No forecast for today");
+    }
+
+    private WeatherForecast downloadWttr(Location location) throws Exception {
+        URL url = new URL(String.format(Locale.US, "https://wttr.in/%.5f,%.5f?format=j1",
+                location.getLatitude(), location.getLongitude()));
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setConnectTimeout(10_000);
+        connection.setReadTimeout(45_000);
+        connection.setRequestProperty("User-Agent", "Planka/2.0");
+        try {
+            if (connection.getResponseCode() != 200) throw new IOException("wttr.in HTTP " + connection.getResponseCode());
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONObject root = new JSONObject(body.toString());
+            JSONObject current = root.getJSONArray("current_condition").getJSONObject(0);
+            JSONObject day = root.getJSONArray("weather").getJSONObject(0);
+            int probability = 0;
+            double precipitation = 0;
+            JSONArray hourly = day.getJSONArray("hourly");
+            for (int i = 0; i < hourly.length(); i++) {
+                probability = Math.max(probability, hourly.getJSONObject(i).optInt("chanceofrain", 0));
+                precipitation += hourly.getJSONObject(i).optDouble("precipMM", 0);
+            }
+            int code = current.getInt("weatherCode");
+            int wmo = code == 113 ? 0 : code == 116 ? 2 : code == 119 || code == 122 ? 3
+                    : code == 143 || code == 248 || code == 260 ? 45
+                    : code == 200 || code >= 386 ? 95 : code >= 179 && code <= 230 ? 71 : 61;
+            return new WeatherForecast(wmo, getWeatherDescription(wmo), current.getDouble("temp_C"),
+                    day.getDouble("mintempC"), day.getDouble("maxtempC"), probability, precipitation);
+        } finally { connection.disconnect(); }
     }
 
     @SuppressWarnings("deprecation")
@@ -692,6 +931,7 @@ public class MainActivity extends Activity {
                 formatPrecipitationProbability(forecast.precipitationProbability),
                 formatPrecipitationSum(forecast.precipitationSum)
         ));
+        android.util.Log.i("PlankaWeather", "Displayed " + forecast.source);
     }
 
     private void showWeatherMessage(int summaryResId, String details) {
@@ -775,6 +1015,18 @@ public class MainActivity extends Activity {
         }
 
         normalizeEmptyIntervalInput();
+        if (!weatherLoading && (lastWeatherSuccess == 0L
+                || SystemClock.elapsedRealtime() - lastWeatherSuccess > 60_000L)) {
+            loadWeatherForecast();
+        }
+        AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (audio != null) {
+            int minimum = Math.max(1, (audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + 1) / 2);
+            if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) < minimum) {
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, minimum, AudioManager.FLAG_SHOW_UI);
+            }
+            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 300);
+        }
         if (remainingMillis <= 0L) {
             remainingMillis = getTotalMillisFromInput();
         }
@@ -794,6 +1046,9 @@ public class MainActivity extends Activity {
     }
 
     private void showPreparationCountdown() {
+        timerView.animate().scaleX(1.08f).scaleY(1.08f).setDuration(250).withEndAction(() ->
+                timerView.animate().scaleX(1f).scaleY(1f).setDuration(250).start()).start();
+        if (timerRing != null) timerRing.invalidate();
         timerView.setText(String.format(Locale.getDefault(), "%d", preparationRemainingSeconds));
         totalView.setText(getString(R.string.preparation_status));
         updateExerciseView();
@@ -856,8 +1111,10 @@ public class MainActivity extends Activity {
         }
 
         lastBeepInterval = completedIntervals;
+        android.util.Log.i("PlankaTimer", "Interval completed: " + completedIntervals);
+        rotateForecast();
         if (toneGenerator != null) {
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
+            android.util.Log.i("PlankaTimer", "Beep accepted: " + toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 150));
         }
     }
 
@@ -872,6 +1129,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateTimerText() {
+        if (timerRing != null) timerRing.invalidate();
         timerView.setText(formatDuration(remainingMillis));
         totalView.setText(getString(
                 R.string.total_time,
@@ -1237,6 +1495,7 @@ public class MainActivity extends Activity {
     }
 
     private static class WeatherForecast {
+        String source = "Open-Meteo";
         final int weatherCode;
         final String description;
         final double currentTemperature;

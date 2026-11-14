@@ -35,4 +35,6 @@ Android-приложению нужны доступ к интернету и г
 
 ## Авторские права
 
+Источники данных: [7Timer](https://www.7timer.info/), [Open-Meteo](https://open-meteo.com/), [MET Norway](https://api.met.no/), [wttr.in](https://wttr.in/), [Sunrise-Sunset.org](https://sunrise-sunset.org/). Доступность зависит от сети. Фаза Луны рассчитывается приближенно.
+
 Copyright © 2026 ESI.Company. Все права защищены.
