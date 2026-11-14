@@ -32,8 +32,8 @@ android {
         applicationId = "com.example.planka20"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "2.2"
     }
 
     signingConfigs {

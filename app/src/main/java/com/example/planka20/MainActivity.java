@@ -96,6 +96,8 @@ public class MainActivity extends Activity {
     private TextView exerciseTimeView;
     private Button startButton;
     private Button stopButton;
+    private int displayedExercise;
+    private boolean darkMode;
     private ToneGenerator toneGenerator;
 
     private long remainingMillis;
@@ -144,6 +146,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        darkMode = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean("dark_mode", false);
+        if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().getDecorView().setForceDarkAllowed(false);
         toneGenerator = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
         setContentView(createContentView());
 
@@ -224,16 +228,33 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(getString(R.string.app_name));
         title.setTextColor(Color.rgb(0, 130, 95));
-        title.setTextSize(26);
+        title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setGravity(Gravity.CENTER);
         root.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
+        Button themeButton = new Button(this);
+        themeButton.setText(darkMode ? "☀" : "☾");
+        themeButton.setContentDescription("Сменить тему");
+        themeButton.setTooltipText("Светлая / тёмная тема");
+        themeButton.setBackgroundColor(Color.TRANSPARENT);
+        themeButton.setTextColor(darkMode ? Color.WHITE : Color.rgb(35, 50, 45));
+        themeButton.setOnClickListener(v -> {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean("dark_mode", !darkMode).apply();
+            recreate();
+        });
+        root.removeView(title);
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(title, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        heading.addView(themeButton, new LinearLayout.LayoutParams(dp(48), dp(40)));
+        root.addView(heading, new LinearLayout.LayoutParams(-1, dp(40)));
 
         TextView weatherTitle = new TextView(this);
         weatherTitle.setText(R.string.weather_title);
+        weatherTitle.setVisibility(View.GONE);
         weatherTitle.setTextColor(Color.rgb(24, 31, 42));
         weatherTitle.setTextSize(15);
         weatherTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -287,7 +308,7 @@ public class MainActivity extends Activity {
 
         timerView = new TextView(this);
         timerView.setTextColor(Color.rgb(15, 23, 42));
-        timerView.setTextSize(38);
+        timerView.setTextSize(32);
         timerView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timerView.setGravity(Gravity.CENTER);
         android.widget.FrameLayout timerFrame = new android.widget.FrameLayout(this);
@@ -364,14 +385,24 @@ public class MainActivity extends Activity {
         root.addView(buttons, buttonsParams);
 
         startButton = createButton(R.string.button_start);
-        startButton.setOnClickListener(view -> startTimer());
-        buttons.addView(startButton, createButtonParams(0));
+        startButton.setOnClickListener(view -> { if (isRunning || isPreparing) stopTimer(); else startTimer(); });
+        LinearLayout.LayoutParams primaryParams = createButtonParams(0);
+        primaryParams.weight = 3f;
+        buttons.addView(startButton, primaryParams);
 
         stopButton = createButton(R.string.button_stop);
         stopButton.setOnClickListener(view -> stopTimer());
         buttons.addView(stopButton, createButtonParams(dp(10)));
+        stopButton.setVisibility(View.GONE);
 
         Button resetButton = createButton(R.string.button_reset);
+        resetButton.setText("↻");
+        resetButton.setTextSize(25);
+        resetButton.setPadding(0, 0, 0, 0);
+        resetButton.setIncludeFontPadding(false);
+        resetButton.setGravity(Gravity.CENTER);
+        resetButton.setContentDescription("Сброс");
+        resetButton.setTooltipText("Сброс");
         resetButton.setOnClickListener(view -> resetTimerFromInput());
         buttons.addView(resetButton, createButtonParams(dp(10)));
 
@@ -392,7 +423,7 @@ public class MainActivity extends Activity {
         exerciseImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(96)
+                dp(120)
         );
         imageParams.topMargin = dp(4);
         root.addView(exerciseImageView, imageParams);
@@ -433,11 +464,33 @@ public class MainActivity extends Activity {
         root.addView(copyrightView, copyrightParams);
 
         scrollView.addView(root);
+        if (darkMode) {
+            scrollView.setBackgroundColor(Color.rgb(24, 26, 29));
+            applyDarkText(root);
+            getWindow().setStatusBarColor(Color.rgb(24, 26, 29));
+            getWindow().setNavigationBarColor(Color.rgb(24, 26, 29));
+            getWindow().getDecorView().setSystemUiVisibility(0);
+        }
         return scrollView;
     }
 
+    private void applyDarkText(View view) {
+        if (view instanceof TextView && !(view instanceof Button)) {
+            ((TextView) view).setTextColor(Color.rgb(225, 232, 230));
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) applyDarkText(group.getChildAt(i));
+        }
+    }
+
     private Button createButton(int textResId) {
-        Button button = new Button(this);
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setPadding(0, 0, 0, 0);
+        button.setIncludeFontPadding(false);
+        button.setGravity(Gravity.CENTER);
+        button.setStateListAnimator(null);
+        button.setBackgroundTintList(null);
         button.setText(textResId);
         button.setAllCaps(false);
         button.setTextSize(14);
@@ -925,12 +978,7 @@ public class MainActivity extends Activity {
             ));
         }
 
-        weatherDetailsView.setText(getString(
-                R.string.weather_details,
-                forecast.locationName,
-                formatPrecipitationProbability(forecast.precipitationProbability),
-                formatPrecipitationSum(forecast.precipitationSum)
-        ));
+        weatherDetailsView.setText(forecast.locationName);
         android.util.Log.i("PlankaWeather", "Displayed " + forecast.source);
     }
 
@@ -1131,17 +1179,23 @@ public class MainActivity extends Activity {
     private void updateTimerText() {
         if (timerRing != null) timerRing.invalidate();
         timerView.setText(formatDuration(remainingMillis));
-        totalView.setText(getString(
-                R.string.total_time,
-                getIntervalSeconds(),
-                formatDuration(getTotalMillisFromInput())
-        ));
+        totalView.setText("10 интервалов · " + formatDuration(getTotalMillisFromInput()));
+        if (remainingMillis == 0L) {
+            timerView.setText("✓");
+            totalView.setText("Тренировка завершена");
+            timerView.animate().rotationBy(360).setDuration(500).start();
+        }
         updateExerciseView();
     }
 
     private void updateExerciseView() {
         int intervalNumber = getActiveIntervalNumber();
         int nameResId = getExerciseNameResId(intervalNumber);
+        if (displayedExercise != intervalNumber) {
+            displayedExercise = intervalNumber;
+            exerciseImageView.setAlpha(.2f);
+            exerciseImageView.animate().alpha(1f).setDuration(350).start();
+        }
 
         exerciseIntervalView.setText(getString(
                 R.string.exercise_interval,
@@ -1152,6 +1206,8 @@ public class MainActivity extends Activity {
         exerciseImageView.setContentDescription(getString(nameResId));
         exerciseNameView.setText(nameResId);
         exerciseTimeView.setText(getExerciseTimeText(intervalNumber));
+        if (intervalNumber == 4 || intervalNumber == 5) exerciseTimeView.append(intervalNumber == 4 ? " · Левая нога" : " · Правая нога");
+        if (intervalNumber == 6 || intervalNumber == 7) exerciseTimeView.append(intervalNumber == 6 ? " · Левая сторона" : " · Правая сторона");
     }
 
     private int getActiveIntervalNumber() {
@@ -1232,7 +1288,8 @@ public class MainActivity extends Activity {
 
     private void updateControls() {
         intervalInput.setEnabled(!isRunning && !isPreparing);
-        startButton.setEnabled(!isRunning && !isPreparing && remainingMillis > 0L);
+        startButton.setEnabled(true);
+        startButton.setText(isRunning || isPreparing ? "Пауза" : remainingMillis == 0L ? "Ещё раз" : "Старт");
         stopButton.setEnabled(isRunning || isPreparing);
     }
 
